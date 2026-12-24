@@ -81,6 +81,21 @@ func TestConnectSendsTheSessionAndReturnsTheProfiles(t *testing.T) {
 	}
 }
 
+func TestFeedbackSendsTheMessage(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path != "/api/v1/feedback" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer tok" ||
+			body["kind"] != "idea" || body["message"] != "سلام" || body["report"] != "app" || len(body) != 3 {
+			t.Errorf("unexpected request %s %s %v", r.Method, r.URL.Path, body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.SendFeedback(context.Background(), "tok", "idea", "سلام", "app"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRedirectsAreNotFollowed(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/connect" {

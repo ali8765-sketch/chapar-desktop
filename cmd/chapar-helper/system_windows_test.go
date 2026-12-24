@@ -64,9 +64,9 @@ func TestTunnelAndKillSwitch(t *testing.T) {
 		UUID: "00000000-0000-4000-8000-000000000001", Host: "example.com", Port: 443, SNI: "example.com",
 		PublicKey: base64.RawURLEncoding.EncodeToString(key),
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	for round := range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a blocked curl takes 8 of them
+		defer cancel()
 		if err := eng.Start(ctx, p); err != nil {
 			t.Fatal(err)
 		}

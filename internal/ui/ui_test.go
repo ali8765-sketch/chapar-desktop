@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +23,8 @@ type fakeBackend struct {
 	signOut   error
 	deleteErr error
 	calls     []string
+
+	feedbackErr error
 }
 
 func (b *fakeBackend) SignIn(_ context.Context, idToken, nickname string) (api.Session, error) {
@@ -41,6 +47,11 @@ func (b *fakeBackend) SignOut(context.Context, string) error {
 func (b *fakeBackend) DeleteAccount(context.Context, string) error {
 	b.calls = append(b.calls, "delete")
 	return b.deleteErr
+}
+
+func (b *fakeBackend) SendFeedback(_ context.Context, token, kind, message, report string) error {
+	b.calls = append(b.calls, "feedback "+token+" "+kind+" "+message+" | "+report)
+	return b.feedbackErr
 }
 
 type env struct {
@@ -232,5 +243,64 @@ func TestLinksGoToTheRepository(t *testing.T) {
 	e.OpenSource()
 	if len(e.opened) != 2 || e.opened[0] != "https://github.com/o/r/releases/latest" || e.opened[1] != "https://github.com/o/r" {
 		t.Fatalf("opened %v", e.opened)
+	}
+}
+
+func TestRulesAndModeAreKeptTogether(t *testing.T) {
+	e := newEnv(t, nil)
+	if e.Prefs().Rules {
+		t.Fatal("agreed without asking")
+	}
+	e.SavePrefs("tor")
+	want(t, "accept", e.AcceptRules(), "")
+	if p := e.Prefs(); !p.Rules || p.Mode != "tor" {
+		t.Fatalf("after agreeing: %+v", p)
+	}
+	e.SavePrefs("iran")
+	if p := e.Prefs(); !p.Rules || p.Mode != "iran" || p.Version != "0.1.0" {
+		t.Fatalf("after a mode change: %+v", p)
+	}
+	// A damaged file: ask again.
+	if err := os.WriteFile(e.prefsPath(), []byte(`{"rules":true,"mode":7}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.Prefs(); p.Rules || p.Mode != "iran" {
+		t.Fatalf("damaged file: %+v", p)
+	}
+	blocked := newEnv(t, func(c *Config) {
+		file := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c.Store.Dir = filepath.Join(file, "sub")
+	})
+	want(t, "accept without a place to save it", blocked.AcceptRules(), codeFailed)
+}
+
+func TestSendMessage(t *testing.T) {
+	e := newEnv(t, nil)
+	want(t, "signed out", e.SendMessage("idea", "hello"), api.SignedOut)
+	e.signedIn(t)
+	for _, bad := range [][2]string{{"bug", "x"}, {"", "x"}, {"idea", ""}, {"idea", " \n\t"}, {"idea", "a\xff"}, {"idea", strings.Repeat("ب", 1001)}} {
+		want(t, fmt.Sprintf("%.20q", bad), e.SendMessage(bad[0], bad[1]), codeFailed)
+	}
+	if len(e.backend.calls) != 0 {
+		t.Fatalf("sent anyway: %.80q", e.backend.calls)
+	}
+	want(t, "longest", e.SendMessage("other", strings.Repeat("ب", 1000)+"\n"), "")
+	want(t, "message", e.SendMessage("problem", "  سلام\nline 2 "), "")
+	want(t, "sent", e.backend.calls[1], "feedback tok problem سلام\nline 2 | Computer app 0.1.0, "+runtime.GOOS)
+
+	e.backend.feedbackErr = &api.Error{Status: 429, Code: api.FeedbackLimit}
+	want(t, "limit", e.SendMessage("idea", "x"), api.FeedbackLimit)
+	e.backend.feedbackErr = errors.New("dial")
+	want(t, "no network", e.SendMessage("idea", "x"), codeNetwork)
+	if !e.State().SignedIn {
+		t.Fatal("a failed message must not sign out")
+	}
+	e.backend.feedbackErr = &api.Error{Status: 401, Code: api.SignedOut}
+	want(t, "ended session", e.SendMessage("idea", "x"), api.SignedOut)
+	if e.State().SignedIn {
+		t.Fatal("the ended session is still stored")
 	}
 }

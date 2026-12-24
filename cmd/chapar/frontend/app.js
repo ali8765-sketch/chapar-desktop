@@ -4,7 +4,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var SCREENS = ['welcome', 'nickname', 'main', 'settings'];
+  var SCREENS = ['welcome', 'nickname', 'main', 'settings', 'message'];
   var CONN = ['connected', 'checking', 'no_internet'];
   var STATUS_KEY = {
     disconnected: 'status_disconnected',
@@ -27,7 +27,7 @@
     helper_missing: ''
   };
 
-  var prefs = { mode: 'iran', version: '' };
+  var prefs = { mode: 'iran', rules: false, version: '' };
   var state = { signedIn: false, nickname: '', connected: false, mode: '', killSwitch: false, helper: true };
   var mode = 'iran';
   var phase = 'disconnected';
@@ -39,7 +39,10 @@
   var pollBusy = false;
   var newVersion = '';
   var mainErr = null;
-  var errs = { welcome: null, nick: null, settings: null, dialog: null };
+  var errs = { welcome: null, nick: null, settings: null, dialog: null, rules: null, message: null };
+  var rulesBusy = false;
+  var sending = false;
+  var sent = false;
 
   /* ---------- helpers ---------- */
 
@@ -176,16 +179,35 @@
     setErr('dlg-error', errs.dialog);
   }
 
+  // Runs with every poll: it must never touch what the user is typing.
+  function renderMessage() {
+    var text = $('message-text');
+    text.readOnly = sending;
+    $('message-count').textContent = text.value.length + ' / ' + text.maxLength;
+    $('btn-message-send').disabled = sending || !text.value.trim();
+    var status = sending ? t('message_sending') : (sent ? t('message_sent') : '');
+    if ($('message-status').textContent !== status) $('message-status').textContent = status;
+    setErr('message-error', errs.message);
+  }
+
+  function renderRules() {
+    $('rules-ok').disabled = rulesBusy;
+    setErr('rules-error', errs.rules);
+  }
+
   function renderAll() {
     renderBanners();
     renderWelcome();
     renderNickname();
     renderMain();
     renderSettings();
+    renderMessage();
+    renderRules();
   }
 
   function go(name) {
     screen = name;
+    closeDialog('dlg-rules');
     for (var i = 0; i < SCREENS.length; i++) {
       $('screen-' + SCREENS[i]).hidden = SCREENS[i] !== name;
     }
@@ -215,7 +237,8 @@
     settingsBusy = false;
     errs.settings = null;
     errs.dialog = null;
-    closeDialog();
+    closeDialog('dlg-delete');
+    clearMessage();
     go('welcome');
   }
 
@@ -284,7 +307,36 @@
 
   function onConnectClick() {
     if (CONN.indexOf(phase) !== -1) doDisconnect();
-    else if (phase === 'disconnected' || phase === 'failed') doConnect(mode);
+    else if (phase === 'disconnected' || phase === 'failed') {
+      if (prefs.rules) doConnect(mode);
+      else openRules();
+    }
+  }
+
+  function openRules() {
+    errs.rules = null;
+    renderAll();
+    openDialog('dlg-rules');
+    $('rules-cancel').focus(); // agreeing must be a choice, not a stray Enter
+  }
+
+  function onRulesAgree() {
+    if (rulesBusy) return;
+    rulesBusy = true;
+    errs.rules = null;
+    renderAll();
+    call('AcceptRules').then(function (c) {
+      rulesBusy = false;
+      if (c) {
+        errs.rules = { code: c, fb: 'error_failed' };
+        renderAll();
+        return;
+      }
+      prefs.rules = true;
+      if (!$('dlg-rules').hasAttribute('open')) { renderAll(); return; } // closed with Esc meanwhile
+      closeDialog('dlg-rules');
+      if (phase === 'disconnected' || phase === 'failed') doConnect(mode);
+    });
   }
 
   function onModeChange(e) {
@@ -322,7 +374,7 @@
       pollBusy = false;
       if (!s || typeof s !== 'object' || my !== seq || isBusy()) return;
       state = Object.assign({}, state, s);
-      var inApp = screen === 'main' || screen === 'settings';
+      var inApp = screen === 'main' || screen === 'settings' || screen === 'message';
       if (!state.signedIn) {
         if (inApp) {
           phase = 'disconnected';
@@ -431,17 +483,21 @@
     });
   }
 
-  function openDialog() {
-    var d = $('dlg-delete');
+  function openDelete() {
     errs.dialog = null;
     renderAll();
-    if (typeof d.showModal === 'function') d.showModal();
-    else d.setAttribute('open', '');
+    openDialog('dlg-delete');
     $('dlg-cancel').focus();
   }
 
-  function closeDialog() {
-    var d = $('dlg-delete');
+  function openDialog(id) {
+    var d = $(id);
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.setAttribute('open', '');
+  }
+
+  function closeDialog(id) {
+    var d = $(id);
     if (!d.hasAttribute('open')) return;
     if (typeof d.close === 'function') d.close();
     else d.removeAttribute('open');
@@ -463,6 +519,46 @@
     });
   }
 
+  /* ---------- message ---------- */
+
+  function clearMessage() {
+    $('message-text').value = '';
+    document.querySelector('[name="kind"][value="problem"]').checked = true;
+    errs.message = null;
+    sent = false;
+  }
+
+  function onMessageInput() {
+    errs.message = null;
+    sent = false;
+    renderMessage();
+  }
+
+  function onMessageSend(e) {
+    e.preventDefault();
+    var text = $('message-text');
+    if (sending || !text.value.trim()) return;
+    sending = true;
+    sent = false;
+    errs.message = null;
+    renderAll();
+    call('SendMessage', document.querySelector('[name="kind"]:checked').value, text.value).then(function (c) {
+      sending = false;
+      if (c === 'signed_out') {
+        errs.welcome = { code: c, fb: 'error_failed' };
+        afterSignedOut();
+        return;
+      }
+      if (c) {
+        errs.message = { code: c, fb: 'error_failed' }; // the text stays for another try
+      } else {
+        clearMessage();
+        sent = true;
+      }
+      renderAll();
+    });
+  }
+
   /* ---------- init ---------- */
 
   function bind() {
@@ -478,8 +574,14 @@
     $('btn-back').addEventListener('click', function () { errs.settings = null; go('main'); });
     $('btn-source').addEventListener('click', function () { api('OpenSource').catch(function () {}); });
     $('btn-signout').addEventListener('click', doSignOut);
-    $('btn-delete').addEventListener('click', openDialog);
-    $('dlg-cancel').addEventListener('click', closeDialog);
+    $('btn-delete').addEventListener('click', openDelete);
+    $('dlg-cancel').addEventListener('click', function () { closeDialog('dlg-delete'); });
+    $('rules-ok').addEventListener('click', onRulesAgree);
+    $('rules-cancel').addEventListener('click', function () { closeDialog('dlg-rules'); });
+    $('btn-message').addEventListener('click', function () { sent = false; go('message'); });
+    $('btn-message-back').addEventListener('click', function () { go('settings'); });
+    $('message-text').addEventListener('input', onMessageInput);
+    $('message-form').addEventListener('submit', onMessageSend);
     $('dlg-confirm').addEventListener('click', doDelete);
     $('dlg-delete').addEventListener('close', function () {
       errs.dialog = null;

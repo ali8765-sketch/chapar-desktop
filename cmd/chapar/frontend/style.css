@@ -51,7 +51,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-input, select { -webkit-user-select: text; user-select: text; }
+input, select, textarea { -webkit-user-select: text; user-select: text; }
 
 html, body {
   margin: 0;
@@ -278,6 +278,12 @@ html, body {
   color: var(--text);
   font: inherit;
   text-align: start;
+}
+.message-text {
+  flex: 1 0 120px;
+  padding-block: 10px;
+  line-height: 1.45;
+  resize: none;
 }
 .nick-form .btn-row { margin-block-start: 8px; }
 

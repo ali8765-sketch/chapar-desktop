@@ -114,6 +114,7 @@
       <div class="settings-body">
         <h1 class="title title-start" tabindex="-1" data-focus data-t="settings_title"></h1>
         <p id="signed-in" class="card"></p>
+        <button id="btn-message" class="btn btn-secondary" type="button" data-t="message_title"></button>
         <div class="card about">
           <p id="about-version" class="small-text"></p>
           <button id="btn-source" class="link" type="button" data-t="about_license"></button>
@@ -126,7 +127,43 @@
       </div>
     </section>
 
+    <section id="screen-message" class="screen" hidden>
+      <header class="topbar">
+        <button id="btn-message-back" class="back-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span data-t="back"></span>
+        </button>
+      </header>
+      <form id="message-form" class="settings-body" novalidate>
+        <h1 class="title title-start" tabindex="-1" data-focus data-t="message_title"></h1>
+        <div class="seg-group" role="radiogroup" data-t-label="message_kind">
+          <label class="seg"><input type="radio" name="kind" value="problem" checked><span data-t="message_problem"></span></label>
+          <label class="seg"><input type="radio" name="kind" value="idea"><span data-t="message_idea"></span></label>
+          <label class="seg"><input type="radio" name="kind" value="other"><span data-t="message_other"></span></label>
+        </div>
+        <label class="field-label" for="message-text" data-t="message_label"></label>
+        <textarea id="message-text" class="field message-text" dir="auto" maxlength="1000" aria-describedby="message-count message-note"></textarea>
+        <p id="message-count" class="small-text"></p>
+        <p id="message-note" class="small-text" data-t="message_note"></p>
+        <p id="message-error" class="error-text" role="alert" hidden></p>
+        <p id="message-status" class="body-text" role="status"></p>
+        <button id="btn-message-send" class="btn btn-primary" type="submit" data-t="message_send"></button>
+      </form>
+    </section>
+
   </div>
+
+  <dialog id="dlg-rules" aria-labelledby="rules-title" aria-describedby="rules-body">
+    <h2 id="rules-title" class="dlg-title" data-t="rules_title"></h2>
+    <p id="rules-body" class="body-text dlg-body" data-t="rules_body"></p>
+    <p id="rules-error" class="error-text" role="alert" hidden></p>
+    <div class="btn-row">
+      <button id="rules-ok" class="btn btn-primary" type="button" data-t="rules_agree"></button>
+      <button id="rules-cancel" class="btn btn-secondary" type="button" data-t="cancel"></button>
+    </div>
+  </dialog>
 
   <dialog id="dlg-delete" aria-labelledby="dlg-title">
     <h2 id="dlg-title" class="dlg-title" data-t="delete_title"></h2>

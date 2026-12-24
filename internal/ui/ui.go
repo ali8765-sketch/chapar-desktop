@@ -16,10 +16,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/chapar-vpn/desktop/internal/api"
 	"github.com/chapar-vpn/desktop/internal/auth"
@@ -42,6 +44,7 @@ type Backend interface {
 	SignIn(ctx context.Context, idToken, nickname string) (api.Session, error)
 	SignOut(ctx context.Context, token string) error
 	DeleteAccount(ctx context.Context, token string) error
+	SendFeedback(ctx context.Context, token, kind, message, report string) error
 }
 
 // Config is everything App depends on.
@@ -66,6 +69,8 @@ type App struct {
 	mu      sync.Mutex
 	cancel  context.CancelFunc // of the sign-in that waits for the browser
 	idToken string             // of a new account that still has to choose a nickname
+
+	prefsMu sync.Mutex // two changes of prefs.json must not undo each other
 }
 
 // New returns the App. HTTP, ProbeURLs and LatestURL have defaults.
@@ -110,6 +115,7 @@ func (a *App) State() State {
 // Prefs are the user's choices on this computer.
 type Prefs struct {
 	Mode    string `json:"mode"`
+	Rules   bool   `json:"rules,omitempty"` // the user agreed to the rules on this computer
 	Version string `json:"version,omitempty"`
 }
 
@@ -117,25 +123,49 @@ func (a *App) prefsPath() string { return filepath.Join(a.cfg.Store.Dir, "prefs.
 
 // Prefs returns the saved choices, or the defaults.
 func (a *App) Prefs() Prefs {
+	a.prefsMu.Lock()
+	defer a.prefsMu.Unlock()
+	return a.readPrefs()
+}
+
+func (a *App) readPrefs() Prefs {
 	var p Prefs
-	if data, err := os.ReadFile(a.prefsPath()); err == nil {
-		_ = json.Unmarshal(data, &p) // a damaged file means the defaults
+	if data, err := os.ReadFile(a.prefsPath()); err == nil && json.Unmarshal(data, &p) != nil {
+		p = Prefs{} // a damaged file means the defaults
 	}
-	return Prefs{Mode: cleanMode(p.Mode), Version: a.cfg.Version}
+	return Prefs{Mode: cleanMode(p.Mode), Rules: p.Rules, Version: a.cfg.Version}
+}
+
+func (a *App) changePrefs(change func(*Prefs)) error {
+	a.prefsMu.Lock()
+	defer a.prefsMu.Unlock()
+	p := a.readPrefs()
+	p.Version = ""
+	change(&p)
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(a.cfg.Store.Dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(a.prefsPath(), data, 0o600)
 }
 
 // SavePrefs stores the chosen mode; losing it is not worth an error message.
 func (a *App) SavePrefs(mode string) {
-	data, err := json.Marshal(Prefs{Mode: cleanMode(mode)})
-	if err == nil {
-		err = os.MkdirAll(a.cfg.Store.Dir, 0o700)
-	}
-	if err == nil {
-		err = os.WriteFile(a.prefsPath(), data, 0o600)
-	}
-	if err != nil {
+	if err := a.changePrefs(func(p *Prefs) { p.Mode = cleanMode(mode) }); err != nil {
 		log.Println("preferences not saved:", err)
 	}
+}
+
+// AcceptRules remembers that the user agreed not to misuse the service; the page asks before the first Connect.
+func (a *App) AcceptRules() string {
+	if err := a.changePrefs(func(p *Prefs) { p.Rules = true }); err != nil {
+		log.Println("agreement not saved:", err)
+		return codeFailed
+	}
+	return ""
 }
 
 func cleanMode(mode string) string {
@@ -325,6 +355,36 @@ func (a *App) DeleteAccount() string {
 	}
 	if err := a.cfg.Store.Delete(); err != nil {
 		return codeFailed
+	}
+	return ""
+}
+
+const maxMessage = 1000 // characters, the backend's limit
+
+// SendMessage sends a message to the admin. The app's version and system go with it; the page says so.
+func (a *App) SendMessage(kind, text string) string {
+	text = strings.TrimSpace(text)
+	if n := utf8.RuneCountInString(text); n == 0 || n > maxMessage || !utf8.ValidString(text) {
+		return codeFailed
+	}
+	switch kind {
+	case "problem", "idea", "other":
+	default:
+		return codeFailed
+	}
+	sess, err := a.cfg.Store.Load()
+	if err != nil {
+		return api.SignedOut
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	report := "Computer app " + a.cfg.Version + ", " + runtime.GOOS
+	if err := a.cfg.Backend.SendFeedback(ctx, sess.Token, kind, text, report); err != nil {
+		code := backendCode(err)
+		if code == api.SignedOut {
+			_ = a.cfg.Store.Delete()
+		}
+		return code
 	}
 	return ""
 }

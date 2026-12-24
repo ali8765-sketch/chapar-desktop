@@ -44,6 +44,7 @@ const (
 	OverQuota        = "over_quota"
 	SignedOut        = "signed_out"
 	TooMany          = "too_many_attempts"
+	FeedbackLimit    = "feedback_limit"
 )
 
 // IsCode reports whether err is a backend answer with this code.
@@ -166,6 +167,13 @@ func (c *Client) SignOut(ctx context.Context, token string) error {
 // DeleteAccount removes the account for good; the backend ends every session and key of it.
 func (c *Client) DeleteAccount(ctx context.Context, token string) error {
 	_, err := c.do(ctx, http.MethodDelete, "/api/v1/me", token, nil)
+	return err
+}
+
+// SendFeedback sends a message to the admin (D-056). kind is "problem", "idea" or "other".
+func (c *Client) SendFeedback(ctx context.Context, token, kind, message, report string) error {
+	_, err := c.do(ctx, http.MethodPost, "/api/v1/feedback", token,
+		map[string]string{"kind": kind, "message": message, "report": report})
 	return err
 }
 
