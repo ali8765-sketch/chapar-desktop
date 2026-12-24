@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs in the builder container, called by build.sh. The source is mounted read-only; results go to /out.
+# shellcheck disable=SC2030,SC2031 # each target sets its own Go variables in its own subshell, on purpose
 set -euo pipefail
 work=$(mktemp -d)
 cp -R /src "$work/src"

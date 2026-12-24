@@ -8,7 +8,7 @@ private_account=spacealab
 public_account=ali8765-sketch
 public=$public_account/chapar-desktop
 secrets=secrets/desktop-build.env
-[ -d .git ] && [ -f "$secrets" ] || { echo "run this in the private project" >&2; exit 1; }
+if [ ! -d .git ] || [ ! -f "$secrets" ]; then echo "run this in the private project" >&2; exit 1; fi
 
 echo "== 1/4 commit"
 git add desktop backend docs AGENTS.md Obsidian/Worklog.md Obsidian/Memory.md \

@@ -44,4 +44,4 @@ The Windows system tests (`CHAPAR_SYSTEM_TEST=1`) change the firewall for a few 
 
 ## Release
 
-Push a tag such as `v0.1.0`. GitHub Actions tests, builds and prepares a **draft** release; publish it on the Releases page. The five values of `build.env.example` (except `CHAPAR_REPO`) must be repository secrets.
+Push a tag such as `v0.1.0`. GitHub Actions tests, builds and prepares a **draft** release; publish it on the Releases page. `packaging/release.sh 0.1.0` does all of this from the private project and asks before publishing. The five values of `build.env.example` (except `CHAPAR_REPO`) must be repository secrets.

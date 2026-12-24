@@ -58,7 +58,7 @@ func (w *WFP) Arm() error {
 	if err != nil {
 		return fmt.Errorf("killswitch: own path: %w", err)
 	}
-	app, err := wf.AppID(exe)
+	app, err := appID(exe)
 	if err != nil {
 		return fmt.Errorf("killswitch: own application ID: %w", err)
 	}
@@ -88,6 +88,24 @@ func (w *WFP) Arm() error {
 		}
 		return nil
 	})
+}
+
+// appID returns the name by which the filters know a program. Windows compares the normalized path, but
+// FwpmGetAppIdFromFileName0 keeps short names such as RUNNER~1, and then the permit would never match.
+func appID(path string) (string, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil {
+		return "", fmt.Errorf("long path: %w", err)
+	}
+	if int(n) >= len(buf) {
+		return "", errors.New("long path: too long")
+	}
+	return wf.AppID(windows.UTF16ToString(buf[:n]))
 }
 
 // Disarm removes everything of ours, also what a crashed helper left.

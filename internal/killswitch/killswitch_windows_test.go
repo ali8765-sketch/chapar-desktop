@@ -4,10 +4,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/tailscale/wf"
+	"golang.org/x/sys/windows"
 )
 
 func TestRulesBlockEverythingElse(t *testing.T) {
@@ -33,6 +35,57 @@ func TestRulesBlockEverythingElse(t *testing.T) {
 				t.Error("a tunnel permit without a tunnel")
 			}
 		}
+	}
+}
+
+// The same file must get the same ID through its short (8.3) and its long path.
+func TestAppIDOfShortPath(t *testing.T) {
+	long := filepath.Join(t.TempDir(), "a long directory name", "a long program name.exe")
+	if err := os.MkdirAll(filepath.Dir(long), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(long, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := windows.UTF16PtrFromString(long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := windows.UTF16ToString(buf[:n])
+	if short == long {
+		t.Skip("this drive has no short names")
+	}
+	fromLong, err := appID(long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromShort, err := appID(short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := wf.AppID(short)
+	t.Logf("without expanding the path: %q, %v", raw, err)
+	if fromLong != fromShort {
+		t.Errorf("long path: %q, short path: %q", fromLong, fromShort)
+	}
+}
+
+// logDrops shows which programs Windows blocked last, under the names it knows them by.
+func logDrops(t *testing.T, ks *WFP) {
+	exe, _ := os.Executable()
+	own, err := appID(exe)
+	t.Logf("own path %q, permitted as %q, %v", exe, own, err)
+	drops, err := ks.sess.DropEvents()
+	if err != nil {
+		t.Logf("drop events: %v", err)
+	}
+	for _, d := range drops[max(0, len(drops)-20):] {
+		t.Logf("blocked: %q, protocol %d, layer %d, filter %d", d.AppID, d.IPProtocol, d.LayerID, d.FilterID)
 	}
 }
 
@@ -79,6 +132,7 @@ func TestRealFilters(t *testing.T) {
 			t.Fatalf("round %d: another program reaches the internet", i)
 		}
 		if !selfWorks() {
+			logDrops(t, ks)
 			t.Fatalf("round %d: the helper itself is blocked", i)
 		}
 	}
