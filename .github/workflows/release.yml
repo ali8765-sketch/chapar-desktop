@@ -1,0 +1,35 @@
+# A tag like v0.1.0 tests everything, builds the .deb and the Windows setup and prepares a draft release.
+# The draft becomes public only when it is published by hand on GitHub.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: packaging/build.sh "${GITHUB_REF_NAME#v}"
+        env:
+          CHAPAR_API_BASE: ${{ secrets.CHAPAR_API_BASE }}
+          CHAPAR_ALLOWED_HOSTS: ${{ secrets.CHAPAR_ALLOWED_HOSTS }}
+          CHAPAR_GOOGLE_CLIENT_ID: ${{ secrets.CHAPAR_GOOGLE_CLIENT_ID }}
+          CHAPAR_GOOGLE_CLIENT_SECRET: ${{ secrets.CHAPAR_GOOGLE_CLIENT_SECRET }}
+          CHAPAR_REPO: ${{ github.repository }}
+      - name: Draft release
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Chapar ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}

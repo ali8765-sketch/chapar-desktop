@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+	systemctl enable --quiet chapar-helper.service
+	systemctl restart chapar-helper.service # an update disconnects; the user connects again
+fi

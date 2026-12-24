@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Chapar
+Comment=Use Iranian websites from abroad
+Exec=chapar
+Icon=chapar
+Terminal=false
+Categories=Network;
+Keywords=VPN;Iran;Tor;
+StartupWMClass=chapar

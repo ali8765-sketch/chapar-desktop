@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=400, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Chapar</title>
+<link rel="stylesheet" href="style.css">
+<script src="texts.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="app">
+
+  <div id="banners">
+    <div id="banner-update" class="banner" hidden>
+      <span id="banner-update-text" class="banner-text"></span>
+      <button id="btn-update" class="banner-btn" type="button" data-t="update_open"></button>
+    </div>
+    <div id="banner-blocked" class="banner banner-warn" role="alert" hidden>
+      <span class="banner-text" data-t="blocked_text"></span>
+      <button id="btn-blocked" class="banner-btn" type="button" data-t="blocked_action"></button>
+    </div>
+  </div>
+
+  <div id="stage">
+
+    <section id="screen-welcome" class="screen" hidden>
+      <div class="welcome-top">
+        <svg class="logo logo-lg" viewBox="28 28 52 52" aria-hidden="true" focusable="false">
+          <path class="l-sun" d="M40.875,63.625A13.125,13.125 0,0 1,67.125 63.625Z"/>
+          <path class="l-rays" d="M54,33.875L54,40.875M38.6,42.1L43.15,46.65M69.4,42.1L64.85,46.65" stroke-width="4.375" stroke-linecap="round" stroke-linejoin="round"/>
+          <path class="l-line" d="M32.125,71.5L75.875,71.5" stroke-width="4.375" stroke-linecap="round"/>
+        </svg>
+        <h1 id="welcome-title" class="title" tabindex="-1" data-focus data-t="welcome_title"></h1>
+        <p class="body-text" data-t="welcome_body"></p>
+        <button id="btn-signin" class="btn btn-primary" type="button" data-t="sign_in"></button>
+        <div id="wait-box" class="wait-box" hidden>
+          <p class="body-text" aria-live="polite" data-t="sign_in_waiting"></p>
+          <button id="btn-cancel-wait" class="btn btn-secondary" type="button" data-t="cancel"></button>
+        </div>
+        <p id="welcome-error" class="error-text" role="alert" hidden></p>
+      </div>
+      <details class="privacy">
+        <summary data-t="privacy_title"></summary>
+        <div class="privacy-text" tabindex="0" data-t="privacy_note"></div>
+      </details>
+    </section>
+
+    <section id="screen-nickname" class="screen" hidden>
+      <form id="nick-form" class="nick-form" novalidate>
+        <h1 class="title" tabindex="-1" data-focus data-t="nickname_title"></h1>
+        <p class="body-text" data-t="nickname_body"></p>
+        <label class="field-label" for="nick-input" data-t="nickname_label"></label>
+        <input id="nick-input" class="field" type="text" name="nickname" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="nick-hint nick-error">
+        <p id="nick-hint" class="small-text" data-t="nickname_hint"></p>
+        <p id="nick-error" class="error-text" role="alert" hidden></p>
+        <div class="btn-row">
+          <button id="btn-nick-ok" class="btn btn-primary" type="submit" data-t="continue"></button>
+          <button id="btn-nick-cancel" class="btn btn-secondary" type="button" data-t="cancel"></button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-main" class="screen" data-phase="disconnected" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <svg class="logo logo-sm" viewBox="28 28 52 52" aria-hidden="true" focusable="false">
+            <path class="l-sun" d="M40.875,63.625A13.125,13.125 0,0 1,67.125 63.625Z"/>
+            <path class="l-rays" d="M54,33.875L54,40.875M38.6,42.1L43.15,46.65M69.4,42.1L64.85,46.65" stroke-width="4.375" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="l-line" d="M32.125,71.5L75.875,71.5" stroke-width="4.375" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-name" data-t="app_name"></span>
+        </div>
+        <button id="btn-settings" class="icon-btn" type="button" data-t-label="settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23M4.22 4.22l1.77 1.77M18.01 18.01l1.77 1.77M4.22 19.78l1.77-1.77M18.01 5.99l1.77-1.77" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </header>
+      <div class="main-body">
+        <p id="status" class="status" aria-live="polite"></p>
+        <button id="btn-connect" class="connect" type="button">
+          <svg class="power" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 3v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path d="M6.3 6.6a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <p id="hint" class="hint"></p>
+        <div id="help" class="help" aria-live="polite">
+          <p id="help-text" class="help-text"></p>
+          <button id="btn-retry" class="btn btn-secondary" type="button" data-t="action_retry" hidden></button>
+        </div>
+        <div class="seg-group" role="radiogroup" data-t-label="mode_label">
+          <label class="seg"><input id="mode-iran" type="radio" name="mode" value="iran"><span data-t="mode_iran"></span></label>
+          <label class="seg"><input id="mode-tor" type="radio" name="mode" value="tor"><span data-t="mode_tor"></span></label>
+        </div>
+        <div id="mode-note" class="note" tabindex="0"></div>
+      </div>
+    </section>
+
+    <section id="screen-settings" class="screen" hidden>
+      <header class="topbar">
+        <button id="btn-back" class="back-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span data-t="back"></span>
+        </button>
+      </header>
+      <div class="settings-body">
+        <h1 class="title title-start" tabindex="-1" data-focus data-t="settings_title"></h1>
+        <p id="signed-in" class="card"></p>
+        <div class="card about">
+          <p id="about-version" class="small-text"></p>
+          <button id="btn-source" class="link" type="button" data-t="about_license"></button>
+        </div>
+        <p id="settings-error" class="error-text" role="alert" hidden></p>
+        <div class="settings-actions">
+          <button id="btn-signout" class="btn btn-secondary" type="button" data-t="sign_out"></button>
+          <button id="btn-delete" class="btn btn-danger" type="button" data-t="delete_account"></button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <dialog id="dlg-delete" aria-labelledby="dlg-title">
+    <h2 id="dlg-title" class="dlg-title" data-t="delete_title"></h2>
+    <p class="body-text dlg-body" data-t="delete_body"></p>
+    <p id="dlg-error" class="error-text" role="alert" hidden></p>
+    <div class="btn-row">
+      <button id="dlg-confirm" class="btn btn-danger-fill" type="button" data-t="delete_confirm"></button>
+      <button id="dlg-cancel" class="btn btn-secondary" type="button" data-t="cancel"></button>
+    </div>
+  </dialog>
+
+</div>
+</body>
+</html>

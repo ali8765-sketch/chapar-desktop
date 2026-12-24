@@ -1,0 +1,90 @@
+# Tests on Linux and on real Windows, including the kill switch, the tunnel and the setup program.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -q -t chapar-desktop-builder:1 -f packaging/builder.Dockerfile packaging
+      - name: Format, vet, tests
+        run: |
+          docker run --rm -v "$PWD:/src" chapar-desktop-builder:1 bash -c '
+            set -e
+            test -z "$(gofmt -l cmd internal)"
+            go vet -tags with_utls,desktop,production,webkit2_41 ./...
+            go test -race -tags with_utls ./internal/...'
+      - run: shellcheck packaging/*.sh packaging/linux/debian/postinst packaging/linux/debian/prerm packaging/linux/debian/postrm
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+      - run: go vet -tags with_utls,desktop,production ./...
+      # One package at a time: the system tests change the machine's firewall.
+      - run: go test -p 1 -v -timeout 10m -tags with_utls ./internal/... ./cmd/chapar-helper
+        env:
+          CHAPAR_SYSTEM_TEST: 1
+
+  setup-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: CHAPAR_BUILD_ENV=build.env.example packaging/build.sh 0.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-packages
+          path: dist/
+          retention-days: 3
+
+  setup-test:
+    needs: setup-build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-packages
+      - name: Install, crash, update, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check($ok, $what) { if (-not $ok) { throw "FAILED: $what" } else { "ok: $what" } }
+          function Setup { (Start-Process .\chapar-setup-0.0.1.exe '/S' -Wait -PassThru).ExitCode }
+          $dir = "$env:ProgramFiles\Chapar"
+          Check ((Setup) -eq 0) 'setup'
+          Start-Sleep 3
+          Check ((Get-Service ChaparHelper).Status -eq 'Running') 'the service runs'
+          Check (Test-Path \\.\pipe\ChaparHelper) 'the pipe exists'
+          $path = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\ChaparHelper).ImagePath
+          Check ($path -eq "`"$dir\chapar-helper.exe`"") 'the service path is quoted'
+          $window = Start-Process "$dir\chapar.exe" -PassThru
+          Start-Sleep 8
+          Check (-not $window.HasExited) 'the window stays open'
+          Stop-Process -Name chapar-helper -Force
+          Start-Sleep 8
+          Check ((Get-Service ChaparHelper).Status -eq 'Running') 'the service comes back after a crash'
+          Check ((Setup) -eq 0) 'setup again, as an update'
+          Start-Sleep 3
+          Check ((Get-Service ChaparHelper).Status -eq 'Running') 'the service runs after the update'
+          # _?= makes the uninstaller run in place, so -Wait waits for it.
+          Start-Process "$dir\uninstall.exe" "/S _?=$dir" -Wait
+          Check (-not (Get-Service ChaparHelper -ErrorAction SilentlyContinue)) 'the service is gone'
+          Check (-not (Test-Path "$dir\chapar-helper.exe")) 'the program is gone'
+          Check ((Invoke-WebRequest https://www.google.com/generate_204).StatusCode -eq 204) 'the network works'

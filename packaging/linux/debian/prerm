@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+	if [ -d /run/systemd/system ]; then
+		systemctl disable --quiet --now chapar-helper.service || true
+	fi
+	# A crashed helper leaves the network blocked on purpose; a removed app must not.
+	/usr/lib/chapar/chapar-helper -disarm || true
+fi

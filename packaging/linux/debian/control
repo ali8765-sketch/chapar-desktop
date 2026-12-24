@@ -1,0 +1,12 @@
+Package: chapar
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Chapar <noreply@users.noreply.github.com>
+Section: net
+Priority: optional
+Homepage: https://github.com/@REPO@
+Depends: libc6 (>= 2.35), libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, nftables, systemd, xdg-utils
+Description: free VPN app to use Iranian websites from abroad
+ A window with one button: sign in with a Gmail account and connect. All
+ traffic goes through the tunnel; if it stops, the network stays blocked
+ until you reconnect or disconnect.
