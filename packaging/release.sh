@@ -40,7 +40,15 @@ else
   if [ -n "$tagged" ]; then git push -q "$remote" ":refs/tags/$tag"; echo "old tag removed"; fi
 
   echo "== 3/4 test and build on GitHub (about 10 minutes, leave this window open)"
-  git push -q "$remote" "$commit:refs/tags/$tag"
+  # GitHub can refuse the tag for a moment ("missing necessary objects", 2026-12-24) because the commit it
+  # points to arrived only seconds ago.
+  pushed=
+  for delay in ${TAG_DELAYS:-5 10 20 40}; do
+    sleep "$delay"
+    if message=$(git push -q "$remote" "$commit:refs/tags/$tag" 2>&1); then pushed=yes; break; fi
+    echo "GitHub is not ready for the tag yet, trying again"
+  done
+  [ -n "$pushed" ] || fail "GitHub refused the tag: $message"
   run=
   for _ in {1..20}; do
     sleep "$poll"

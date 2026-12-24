@@ -109,7 +109,19 @@ func appID(path string) (string, error) {
 }
 
 // Disarm removes everything of ours, also what a crashed helper left.
-func (w *WFP) Disarm() error { return w.transaction(w.clear) }
+func (w *WFP) Disarm() error {
+	if err := w.transaction(w.clear); err != nil {
+		return err
+	}
+	// While blocked, Windows remembers every failed name lookup and would go on failing for a while. The core
+	// empties that cache too, but when it stops, with the filters still in place. Best effort: the network is open.
+	if flushDNS.Find() == nil {
+		_, _, _ = flushDNS.Call()
+	}
+	return nil
+}
+
+var flushDNS = windows.NewLazySystemDLL("dnsapi.dll").NewProc("DnsFlushResolverCache")
 
 // Armed reports whether the system has our filters, whoever installed them. If the answer cannot be read it
 // says yes: the window then offers to unblock instead of claiming a normal connection.

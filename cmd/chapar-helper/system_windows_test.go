@@ -18,6 +18,27 @@ func curlWorks() bool {
 	return exec.Command("curl.exe", "-s", "-4", "-m", "8", "-o", "NUL", "https://www.google.com/generate_204").Run() == nil
 }
 
+// waitForNetwork measures how long a person would wait after Disconnect. By name and by address, so that a
+// slow DNS client can be told from a missing route.
+func waitForNetwork(t *testing.T, round int) {
+	start := time.Now()
+	for time.Since(start) < 20*time.Second {
+		byName := exec.Command("curl.exe", "-s", "-4", "-m", "3", "-o", "NUL", "https://www.google.com/generate_204").Run()
+		if byName == nil {
+			t.Logf("round %d: the network is back after %v", round, time.Since(start).Round(100*time.Millisecond))
+			return
+		}
+		byAddress := exec.Command("curl.exe", "-s", "-4", "-m", "3", "-o", "NUL", "https://1.1.1.1/").Run()
+		t.Logf("round %d, %v: by name: %v, by address: %v", round, time.Since(start).Round(100*time.Millisecond), byName, byAddress)
+		time.Sleep(500 * time.Millisecond)
+	}
+	for _, args := range [][]string{{"ipconfig", "/all"}, {"route", "print", "-4"}} {
+		out, _ := exec.Command(args[0], args[1:]...).CombinedOutput()
+		t.Logf("%v\n%s", args, out)
+	}
+	t.Fatalf("round %d: the network does not come back", round)
+}
+
 // TestTunnelAndKillSwitch starts the real core with a server that is not ours, so the tunnel is up but
 // leads nowhere: other programs must lose the internet, the helper's own way out must work, and stopping
 // must bring everything back. Needs administrator rights; runs only when asked for (in GitHub Actions).
@@ -72,8 +93,6 @@ func TestTunnelAndKillSwitch(t *testing.T) {
 		if err := ks.Disarm(); err != nil {
 			t.Fatal(err)
 		}
-		if !curlWorks() {
-			t.Fatalf("round %d: the network does not come back", round)
-		}
+		waitForNetwork(t, round)
 	}
 }
