@@ -2,10 +2,17 @@
 
 A free VPN app for Iranians abroad: open Iranian websites that don't work from outside Iran, or use Tor. Sign in with a Gmail account, choose **Iran** or **Tor**, click the button.
 
-- Windows 10 and 11 (64-bit), Ubuntu 22.04, 24.04 and 26.04 (64-bit). Downloads: the **Releases** page.
+**Download:** [chapar.deepimpact.tech](https://chapar.deepimpact.tech/download), or the [latest release](https://github.com/ali8765-sketch/chapar-desktop/releases/latest) here on GitHub. For Android phones: [Chapar for Android](https://github.com/ali8765-sketch/IP_IR).
+
+- Windows 10 and 11 (64-bit), Ubuntu 22.04, 24.04 and 26.04 (64-bit), in English.
+- One phone and one computer can be connected at the same time with the same account. No data limit and no speed limit for now.
+- In Iran mode every site sees an Iranian address; sites blocked in Iran, such as YouTube, Instagram and Telegram, do not open there. Tor mode is slower and some sites block it.
 - All traffic goes through the tunnel. If the tunnel stops unexpectedly, the network stays blocked until you reconnect or click **Unblock**.
 - No ads and no trackers. The app keeps the sign-in token and the chosen mode on your computer. When it starts, it asks GitHub for the latest version number.
 - Closing the window does not disconnect.
+- Settings → **Send a message** reaches us directly. Your nickname, the app version and your system go with it.
+
+**Rules:** do not use Chapar for hacking, attacks, spam or anything illegal. Accounts that break this rule are blocked permanently; the app asks you to agree before the first connection. See the [terms](https://chapar.deepimpact.tech/terms) and the [privacy policy](https://chapar.deepimpact.tech/privacy).
 
 Licence: GPL-3.0-or-later (see `LICENSE`), without any warranty. It is a new program that uses open-source components; their licences are listed in the installed package.
 

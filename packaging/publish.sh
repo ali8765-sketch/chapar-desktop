@@ -11,7 +11,7 @@ secrets=secrets/desktop-build.env
 if [ ! -d .git ] || [ ! -f "$secrets" ]; then echo "run this in the private project" >&2; exit 1; fi
 
 echo "== 1/4 commit"
-git add desktop backend docs AGENTS.md Obsidian/Worklog.md Obsidian/Memory.md \
+git add desktop backend docs site site-brief tools AGENTS.md Obsidian/Worklog.md Obsidian/Memory.md \
   server/main/.env.example server/main/docker-compose.yml
 if git diff --cached --quiet; then echo "nothing new"; else git commit -q -m "$message"; fi
 echo "== 2/4 push the private project"
