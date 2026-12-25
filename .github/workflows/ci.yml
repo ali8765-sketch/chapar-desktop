@@ -84,15 +84,25 @@ jobs:
           net user normaluser $password /add
           Check ($LASTEXITCODE -eq 0) 'a normal user for the test'
           $login = [pscredential]::new("$env:COMPUTERNAME\normaluser", (ConvertTo-SecureString $password -AsPlainText -Force))
+          # The same pipe with the full write right, as a control: there the user must succeed.
+          $loose = [IO.Pipes.PipeSecurity]::new()
+          $loose.SetSecurityDescriptorSddlForm('D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019f;;;IU)')
+          $control = [IO.Pipes.NamedPipeServerStreamAcl]::Create('ChaparControl', 'InOut', -1, 'Byte', 'None', 0, 0, $loose, 'None', [IO.Pipes.PipeAccessRights]0)
           @'
           $result = @()
-          foreach ($rights in 0x12019B, 0x12019F) {
+          try {
+            $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'ChaparHelper', ([IO.Pipes.PipeDirection]::InOut)
+            $pipe.Connect(5000)
+            $ask = [Text.Encoding]::ASCII.GetBytes('{"cmd":"status"}' + "`n")
+            $pipe.Write($ask, 0, $ask.Length)
+            $result += (New-Object IO.StreamReader $pipe).ReadLine()
+          } catch { $result += 'refused: ' + $_.Exception.GetBaseException().GetType().Name + ' ' + $_.Exception.Message }
+          # Windows checks the right to create an instance only here, not when a client opens the pipe.
+          foreach ($name in 'ChaparHelper', 'ChaparControl') {
             try {
-              $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'ChaparHelper', ([IO.Pipes.PipeAccessRights]$rights), ([IO.Pipes.PipeOptions]::None), ([Security.Principal.TokenImpersonationLevel]::Anonymous), ([IO.HandleInheritability]::None)
-              $pipe.Connect(5000)
-              $ask = [Text.Encoding]::ASCII.GetBytes('{"cmd":"status"}' + "`n")
-              $pipe.Write($ask, 0, $ask.Length)
-              $result += (New-Object IO.StreamReader $pipe).ReadLine()
+              $fake = New-Object IO.Pipes.NamedPipeServerStream $name, ([IO.Pipes.PipeDirection]::InOut), -1, ([IO.Pipes.PipeTransmissionMode]::Byte), ([IO.Pipes.PipeOptions]::None)
+              $result += 'created'
+              $fake.Dispose()
             } catch { $result += 'refused: ' + $_.Exception.GetBaseException().GetType().Name + ' ' + $_.Exception.Message }
           }
           $result | Set-Content C:\probe\answer.txt
@@ -108,7 +118,15 @@ jobs:
           Check ($groups -match 'S-1-5-4"' -and $groups -notmatch 'S-1-5-32-544"') 'logged on at the computer, not an administrator'
           $answer = @(Get-Content C:\probe\answer.txt)
           Check ($answer[0] -like '*"ok":true*') 'a normal user may ask the helper'
+          $control.Dispose()
+          if ($answer[2] -ne 'created') { "::warning::the control pipe did not behave as expected: $($answer[2])" }
           Check ($answer[1] -like 'refused: UnauthorizedAccessException*') 'a normal user may not create a pipe instance'
+          $mine = [IO.Pipes.NamedPipeClientStream]::new('.', 'ChaparHelper', 'InOut')
+          $mine.Connect(5000)
+          $list = [IO.Pipes.PipesAclExtensions]::GetAccessControl($mine).GetSecurityDescriptorSddlForm('Access')
+          $mine.Dispose()
+          $list
+          Check ($list -like '*(A;;0x12019b;;;IU)*') 'the access list of the installed pipe'
           $window = Start-Process "$dir\chapar.exe" -PassThru
           Start-Sleep 8
           Check (-not $window.HasExited) 'the window stays open'

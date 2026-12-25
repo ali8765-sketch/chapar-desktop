@@ -92,7 +92,7 @@ func TestImpostorIsRefused(t *testing.T) {
 }
 
 // FILE_APPEND_DATA is FILE_CREATE_PIPE_INSTANCE on a pipe: with it a user could answer other users' windows.
-// The setup test in GitHub Actions tries this as a normal user against the installed service.
+// The setup test in GitHub Actions tries to create one as a normal user against the installed service.
 func TestUsersMayNotCreatePipeInstances(t *testing.T) {
 	if clientAccess&windows.FILE_APPEND_DATA != 0 || clientAccess&(windows.GENERIC_WRITE|windows.GENERIC_ALL) != 0 {
 		t.Fatalf("%#x includes the right to create instances", clientAccess)
