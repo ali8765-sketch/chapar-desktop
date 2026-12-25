@@ -29,11 +29,15 @@ type fakeEngine struct {
 	started []profile.Mode
 	stops   int
 	failErr error
+	onStart func()
 }
 
 func (f *fakeEngine) Start(_ context.Context, p profile.Profile) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onStart != nil {
+		f.onStart()
+	}
 	if f.failErr != nil {
 		return f.failErr
 	}
@@ -202,8 +206,8 @@ func TestConnectStatusDisconnect(t *testing.T) {
 	if !r.OK || r.Connected || r.KillSwitch || e.ks.armed {
 		t.Fatalf("disconnect: %+v", r)
 	}
-	if e.ks.cleans < 3 { // one per connect (two) and one per disconnect
-		t.Fatalf("stale core rules must be cleared before every start and on disconnect, got %d", e.ks.cleans)
+	if e.ks.cleans != 0 { // without a crash that table can only belong to another program
+		t.Fatalf("core rules removed %d times without a crash", e.ks.cleans)
 	}
 	if r2 := e.call(t, Request{Cmd: "disconnect"}); !r2.OK {
 		t.Fatalf("second disconnect must succeed: %+v", r2)
@@ -217,14 +221,54 @@ func TestStartFailureKeepsKillSwitchState(t *testing.T) {
 			e.eng.failErr = errors.New("boom")
 		})
 		r := e.call(t, Request{Cmd: "connect", Mode: "iran", Profiles: goodProfiles})
-		// An armed kill switch is reloaded once before the start (fresh cgroup rule); an unarmed one is not armed.
-		wantArms := 0
+		// Armed before the start in any case, and once more at the beginning if it was armed (fresh cgroup rule).
+		wantArms := 1
 		if armedBefore {
-			wantArms = 1
+			wantArms = 2
 		}
 		if r.OK || r.Error == "" || r.KillSwitch != armedBefore || e.ks.armed != armedBefore || e.ks.arms != wantArms {
 			t.Fatalf("armedBefore=%v arms=%d: %+v", armedBefore, e.ks.arms, r)
 		}
+	}
+}
+
+func TestTheKillSwitchIsArmedBeforeTheTunnelStarts(t *testing.T) {
+	var armed atomic.Bool
+	e := newEnv(t, func(e *env, _ *Config) { e.eng.onStart = func() { armed.Store(e.ks.Armed()) } })
+	if r := e.call(t, Request{Cmd: "connect", Mode: "iran", Profiles: goodProfiles}); !r.OK || !armed.Load() {
+		t.Fatalf("armed at start: %v, %+v", armed.Load(), r)
+	}
+}
+
+func TestDisconnectAfterACrashClearsTheCoreRules(t *testing.T) {
+	e := newEnv(t, func(e *env, _ *Config) { e.ks.armed = true }) // armed, but no core runs
+	if r := e.call(t, Request{Cmd: "disconnect"}); !r.OK || r.KillSwitch || e.ks.cleans != 1 {
+		t.Fatalf("cleans=%d %+v", e.ks.cleans, r)
+	}
+}
+
+func TestStrangersCannotOccupyTheHelper(t *testing.T) {
+	var strangers atomic.Bool
+	strangers.Store(true)
+	e := newEnv(t, func(e *env, _ *Config) {
+		e.authorize = func(net.Conn) error {
+			if strangers.Load() {
+				return errors.New("no")
+			}
+			return nil
+		}
+	})
+	for range maxClients { // connect and say nothing
+		c, err := net.Dial("unix", e.sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+	}
+	time.Sleep(time.Second)
+	strangers.Store(false)
+	if r := e.call(t, Request{Cmd: "status"}); !r.OK {
+		t.Fatalf("%+v", r)
 	}
 }
 

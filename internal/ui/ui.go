@@ -37,6 +37,8 @@ const (
 	codeInsecure  = "insecure"
 	codeHelper    = "helper"
 	codeExpired   = "expired"
+
+	codeNotDeleted = "not_deleted" // the session had ended, so the backend deleted nothing
 )
 
 // Backend is the part of api.Client the window uses.
@@ -339,7 +341,8 @@ func (a *App) SignOut() string {
 }
 
 // DeleteAccount removes the account for good. Unlike SignOut it reports a failure and keeps the session:
-// the user must know that the account still exists.
+// the user must know that the account still exists. An ended session proves nothing about the account, so it
+// is reported too (codeNotDeleted) instead of looking like a success.
 func (a *App) DeleteAccount() string {
 	sess, err := a.cfg.Store.Load()
 	if err != nil {
@@ -350,7 +353,10 @@ func (a *App) DeleteAccount() string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := a.cfg.Backend.DeleteAccount(ctx, sess.Token); err != nil && !api.IsCode(err, api.SignedOut) {
+	if err := a.cfg.Backend.DeleteAccount(ctx, sess.Token); api.IsCode(err, api.SignedOut) {
+		_ = a.cfg.Store.Delete()
+		return codeNotDeleted
+	} else if err != nil {
 		return backendCode(err)
 	}
 	if err := a.cfg.Store.Delete(); err != nil {

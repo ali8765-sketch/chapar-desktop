@@ -124,9 +124,13 @@ func (s *Server) Serve(ctx context.Context) error {
 func (s *Server) shutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	crashed := s.afterCrash()
 	errStop := s.cfg.Engine.Stop()
 	errDisarm := s.cfg.KillSwitch.Disarm()
-	errClean := s.cfg.KillSwitch.RemoveStaleCoreRules()
+	var errClean error
+	if crashed {
+		errClean = s.cfg.KillSwitch.RemoveStaleCoreRules()
+	}
 	s.mode = ""
 	removeSocket(s.cfg.SocketPath)
 	s.cfg.Logger.Println("shutdown: tunnel stopped, kill switch removed")
@@ -136,9 +140,14 @@ func (s *Server) shutdown() error {
 func (s *Server) handle(c net.Conn) {
 	defer c.Close()
 	// The request is read first in any case: closing a connection with unread data would reset it, and a
-	// refused client would see a broken pipe instead of the reason.
+	// refused client would see a broken pipe instead of the reason. A stranger gets little time for it, so
+	// that strangers cannot occupy all places (maxClients).
 	denied := s.authorize(c)
-	req, err := readRequest(c)
+	patience := 10 * time.Second
+	if denied != nil {
+		patience = 300 * time.Millisecond
+	}
+	req, err := readRequest(c, patience)
 	if denied != nil {
 		s.reply(c, Response{Error: "not authorized", Code: NotAllowed}) // no state for strangers
 		return
@@ -156,9 +165,9 @@ func (s *Server) reply(c net.Conn, r Response) {
 	_ = json.NewEncoder(c).Encode(r)
 }
 
-func readRequest(c net.Conn) (Request, error) {
+func readRequest(c net.Conn, patience time.Duration) (Request, error) {
 	var req Request
-	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = c.SetReadDeadline(time.Now().Add(patience))
 	r := bufio.NewReader(io.LimitReader(c, MaxRequestBytes+1))
 	line, err := r.ReadBytes('\n')
 	if len(line) > MaxRequestBytes {
@@ -180,16 +189,19 @@ func (s *Server) dispatch(req Request) Response {
 	defer s.mu.Unlock()
 	switch req.Cmd {
 	case "connect":
-		s.cfg.Logger.Println("command: connect")
 		return s.connect(req)
 	case "disconnect":
-		s.cfg.Logger.Println("command: disconnect")
 		return s.disconnect()
 	case "status":
 		return s.state(true, "")
 	}
 	return s.fail(errors.New("unknown command"))
 }
+
+// afterCrash reports whether an earlier helper died with the tunnel up: the kill switch is armed, but no core
+// runs. Only then can the core's routing rules be debris. In any other case a table of that name belongs to
+// another program that uses the same core, and stays untouched.
+func (s *Server) afterCrash() bool { return !s.cfg.Engine.Running() && s.cfg.KillSwitch.Armed() }
 
 func (s *Server) connect(req Request) Response {
 	var mode profile.Mode
@@ -204,14 +216,15 @@ func (s *Server) connect(req Request) Response {
 	// nft binds the cgroup rule to the cgroup's inode when the table is loaded. After a crash and restart
 	// the old table may name a cgroup that no longer exists, which would block the helper itself (its
 	// backend call as well as the core), so an armed kill switch is reloaded before anything else.
-	if s.cfg.KillSwitch.Armed() {
+	armedBefore := s.cfg.KillSwitch.Armed()
+	if armedBefore {
 		if err := s.cfg.KillSwitch.Arm(); err != nil {
 			return s.fail(err)
 		}
 	}
 	// A crashed core's redirect rules would send the backend call to a dead listener (end-to-end test,
-	// 2026-12-24). With no core running they are only debris.
-	if !s.cfg.Engine.Running() {
+	// 2026-12-24).
+	if s.afterCrash() {
 		if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
 			return s.fail(err)
 		}
@@ -247,29 +260,39 @@ func (s *Server) connect(req Request) Response {
 		p = set.Tor
 	}
 
-	if err := s.cfg.Engine.Stop(); err != nil {
-		return s.fail(err)
-	}
-	s.mode = ""
-	// After a crash the old core's redirect rules would send this start's own lookups to a dead listener.
-	if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
-		return s.fail(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	// The kill switch is deliberately left as it was if Start fails: armed stays armed (blocked, not exposed).
-	if err := s.cfg.Engine.Start(ctx, p); err != nil {
+	// Armed before the tunnel starts, so nothing slips out while it comes up. If the start fails, the kill
+	// switch goes back to what it was: armed stays armed (blocked, not exposed), and a first Connect that did
+	// not work does not leave the computer offline.
+	undo := func(err error) Response {
+		s.mode = ""
+		if !armedBefore {
+			err = errors.Join(err, s.cfg.KillSwitch.Disarm())
+		}
 		return s.fail(err)
 	}
 	if err := s.cfg.KillSwitch.Arm(); err != nil {
+		return undo(err)
+	}
+	if err := s.cfg.Engine.Stop(); err != nil {
+		return undo(err)
+	}
+	s.mode = ""
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.cfg.Engine.Start(ctx, p); err != nil {
+		return undo(err)
+	}
+	// Again: on Windows the permit for the tunnel names the adapter, which exists only now.
+	if err := s.cfg.KillSwitch.Arm(); err != nil {
 		_ = s.cfg.Engine.Stop()
-		return s.fail(err)
+		return undo(err)
 	}
 	s.mode = strings.ToLower(string(mode))
 	return s.state(true, "")
 }
 
 func (s *Server) disconnect() Response {
+	crashed := s.afterCrash()
 	if err := s.cfg.Engine.Stop(); err != nil {
 		// Stay blocked rather than exposed.
 		return s.fail(err)
@@ -279,8 +302,10 @@ func (s *Server) disconnect() Response {
 		return s.fail(err)
 	}
 	// Also clears what a crashed core left behind, so "disconnect" always gives back a working network.
-	if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
-		return s.fail(err)
+	if crashed {
+		if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
+			return s.fail(err)
+		}
 	}
 	return s.state(true, "")
 }

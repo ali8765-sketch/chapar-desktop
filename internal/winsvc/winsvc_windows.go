@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -74,6 +75,14 @@ func Install(name, display, description, exe string) error {
 	if _, err := os.Stat(exe); err != nil {
 		return err
 	}
+	// The service runs as SYSTEM, so its program must be in a folder that only administrators can change.
+	programs, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
+	if err != nil {
+		return fmt.Errorf("find Program Files: %w", err)
+	}
+	if !inside(programs, exe) {
+		return errors.New("the service can only be installed from Program Files")
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -110,6 +119,12 @@ func Install(name, display, description, exe string) error {
 		return fmt.Errorf("start the service: %w", err)
 	}
 	return nil
+}
+
+// inside reports whether file lies in dir or below it. Windows ignores the case of paths.
+func inside(dir, file string) bool {
+	rel, err := filepath.Rel(strings.ToLower(filepath.Clean(dir)), strings.ToLower(filepath.Clean(file)))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 // Uninstall stops and removes the service. A missing service is not an error.

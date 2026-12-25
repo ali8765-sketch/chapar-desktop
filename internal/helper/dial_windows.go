@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -16,12 +17,20 @@ const (
 	DefaultSocket = `\\.\pipe\ChaparHelper`
 	// ServiceName is the helper's Windows service.
 	ServiceName = "ChaparHelper"
+
+	// clientAccess is what the window asks for and what pipeSDDL grants to users: read and write data,
+	// attributes and extended attributes, read the access list, and wait. Without 0x4, which is
+	// FILE_APPEND_DATA for files and FILE_CREATE_PIPE_INSTANCE for pipes.
+	clientAccess = windows.READ_CONTROL | windows.SYNCHRONIZE | windows.FILE_READ_DATA | windows.FILE_WRITE_DATA |
+		windows.FILE_READ_EA | windows.FILE_WRITE_EA | windows.FILE_READ_ATTRIBUTES | windows.FILE_WRITE_ATTRIBUTES
 )
 
 // dial opens the pipe and checks that the program behind it is our service: any program can create a pipe
 // of this name while the service is down, and would receive the session token.
 func dial(socket string, timeout time.Duration) (net.Conn, error) {
-	c, err := winio.DialPipe(socket, &timeout) // anonymous impersonation level: the server cannot act as the user
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	c, err := winio.DialPipeAccess(ctx, socket, clientAccess) // anonymous impersonation level: the server cannot act as the user
 	if err != nil {
 		return nil, err
 	}

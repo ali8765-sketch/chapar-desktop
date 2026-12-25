@@ -43,6 +43,7 @@ window.TEXTS = {
   "error_disabled": "Your account is turned off. Your connection doesn't work right now.",
   "error_over_quota": "Your data for this month is used up.",
   "error_signed_out": "You were signed out. Please sign in again.",
+  "error_not_deleted": "Your account was not deleted, because you were signed out. Sign in again, then delete it in Settings.",
   "error_expired": "The sign-in took too long. Choose Cancel and sign in again.",
   "error_helper": "The part of Chapar that makes the connection is not running. Restart the computer. If that doesn't help, install Chapar again.",
   "error_not_allowed": "Chapar can only be used by the person who is logged in at this computer.",

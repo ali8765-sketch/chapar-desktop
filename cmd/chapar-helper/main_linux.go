@@ -30,7 +30,7 @@ func main() {
 	}
 	if *disarm {
 		ks, err := killswitch.New(engine.TunName)
-		if err == nil {
+		if err == nil && ks.Armed() { // else nothing of ours is left
 			err = errors.Join(ks.Disarm(), ks.RemoveStaleCoreRules())
 		}
 		if err != nil {

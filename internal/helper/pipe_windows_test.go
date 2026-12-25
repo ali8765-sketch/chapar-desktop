@@ -4,10 +4,12 @@ import (
 	"context"
 	"io"
 	"log"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 
 	"github.com/chapar-vpn/desktop/internal/profile"
 )
@@ -86,5 +88,16 @@ func TestImpostorIsRefused(t *testing.T) {
 			t.Fatal("the impostor received data")
 		}
 	case <-time.After(3 * time.Second):
+	}
+}
+
+// FILE_APPEND_DATA is FILE_CREATE_PIPE_INSTANCE on a pipe: with it a user could answer other users' windows.
+// The setup test in GitHub Actions tries this as a normal user against the installed service.
+func TestUsersMayNotCreatePipeInstances(t *testing.T) {
+	if clientAccess&windows.FILE_APPEND_DATA != 0 || clientAccess&(windows.GENERIC_WRITE|windows.GENERIC_ALL) != 0 {
+		t.Fatalf("%#x includes the right to create instances", clientAccess)
+	}
+	if !strings.Contains(pipeSDDL, "(A;;0x12019b;;;IU)") {
+		t.Fatalf("access list: %s", pipeSDDL)
 	}
 }

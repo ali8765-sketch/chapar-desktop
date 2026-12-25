@@ -194,6 +194,13 @@ func TestDeleteAccountReportsFailure(t *testing.T) {
 	if e.State().SignedIn {
 		t.Fatal("still signed in")
 	}
+	// An ended session: nothing was deleted, and the user must hear that.
+	e.signedIn(t)
+	e.backend.deleteErr = &api.Error{Status: 401, Code: api.SignedOut}
+	want(t, "ended session", e.DeleteAccount(), codeNotDeleted)
+	if e.State().SignedIn {
+		t.Fatal("the ended session is still stored")
+	}
 }
 
 func TestPrefs(t *testing.T) {

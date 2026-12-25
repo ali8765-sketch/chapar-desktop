@@ -34,12 +34,29 @@ func NewContext(parent context.Context) context.Context {
 	return include.Context(parent)
 }
 
+var notPublic = []netip.Prefix{ // on top of what netip knows: this network, carrier NAT, benchmarks, reserved
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+func publicIPv4(ip netip.Addr) bool {
+	if !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, p := range notPublic {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
 // BuildJSON returns the core configuration for one profile.
 // serverIP is the already-resolved IPv4 address of p.Host; the TLS/REALITY server
 // name stays p.SNI, so connecting by IP changes nothing on the wire.
 // goos is passed in so tests can cover non-Linux output.
 func BuildJSON(p profile.Profile, serverIP netip.Addr, goos string) ([]byte, error) {
-	if !serverIP.Is4() || serverIP.IsPrivate() || serverIP.IsLoopback() || serverIP.IsUnspecified() {
+	if !publicIPv4(serverIP) {
 		return nil, fmt.Errorf("engine: server address %v is not a public IPv4 address", serverIP)
 	}
 	if p.Port < 1 || p.Port > 65535 || p.UUID == "" || p.SNI == "" || p.PublicKey == "" {

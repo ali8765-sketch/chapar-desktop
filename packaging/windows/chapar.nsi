@@ -46,11 +46,14 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   SetShellVarContext all
+  ; The command line can name another folder (/D=C:\somewhere). Never: see InstallDir above.
+  StrCpy $INSTDIR "$PROGRAMFILES64\Chapar"
 FunctionEnd
 
 Function un.onInit
   SetRegView 64
   SetShellVarContext all
+  StrCpy $INSTDIR "$PROGRAMFILES64\Chapar"
 FunctionEnd
 
 Section "Chapar"
@@ -106,4 +109,9 @@ Section "Uninstall"
   RMDir /REBOOTOK "$INSTDIR"
   Delete "$SMPROGRAMS\Chapar.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
+  ; The saved sign-in of the person who removes the app; other Windows accounts sign out in the app first.
+  SetShellVarContext current
+  Delete "$APPDATA\chapar\session.json"
+  Delete "$APPDATA\chapar\prefs.json"
+  RMDir "$APPDATA\chapar"
 SectionEnd

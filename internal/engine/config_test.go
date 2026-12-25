@@ -133,3 +133,15 @@ func TestRejectsBadServerIP(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyPublicServerAddresses(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"9.9.9.9": true, "100.63.0.1": true, "100.64.0.1": false, "10.0.0.1": false, "192.168.1.1": false,
+		"127.0.0.1": false, "169.254.1.1": false, "0.1.2.3": false, "198.18.0.1": false, "224.0.0.1": false,
+		"255.255.255.255": false, "2001:db8::1": false,
+	} {
+		if got := publicIPv4(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("%s: %v, want %v", ip, got, want)
+		}
+	}
+}

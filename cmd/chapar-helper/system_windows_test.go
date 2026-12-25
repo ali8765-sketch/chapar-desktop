@@ -67,6 +67,9 @@ func TestTunnelAndKillSwitch(t *testing.T) {
 	for round := range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // a blocked curl takes 8 of them
 		defer cancel()
+		if err := ks.Arm(); err != nil { // the helper arms before the tunnel exists, and again after
+			t.Fatal(err)
+		}
 		if err := eng.Start(ctx, p); err != nil {
 			t.Fatal(err)
 		}

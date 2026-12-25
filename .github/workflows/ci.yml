@@ -66,7 +66,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           function Check($ok, $what) { if (-not $ok) { throw "FAILED: $what" } else { "ok: $what" } }
-          function Setup { (Start-Process .\chapar-setup-0.0.1.exe '/S' -Wait -PassThru).ExitCode }
+          # /D= names another folder; the setup must ignore it, or a user could replace what runs as SYSTEM.
+          function Setup { (Start-Process .\chapar-setup-0.0.1.exe '/S /D=C:\Users\Public\Chapar' -Wait -PassThru).ExitCode }
           $dir = "$env:ProgramFiles\Chapar"
           Check ((Setup) -eq 0) 'setup'
           Start-Sleep 3
@@ -74,6 +75,29 @@ jobs:
           Check (Test-Path \\.\pipe\ChaparHelper) 'the pipe exists'
           $path = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\ChaparHelper).ImagePath
           Check ($path -eq "`"$dir\chapar-helper.exe`"") 'the service path is quoted'
+          Check (-not (Test-Path C:\Users\Public\Chapar)) 'the setup ignores another folder'
+          # A user without administrator rights may ask the helper, but not create an instance of its pipe.
+          $password = "Aa1!" + [guid]::NewGuid()
+          net user normaluser $password /add | Out-Null
+          $login = [pscredential]::new('normaluser', (ConvertTo-SecureString $password -AsPlainText -Force))
+          @'
+          $result = @()
+          foreach ($rights in 0x12019B, 0x12019F) {
+            try {
+              $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ChaparHelper', [IO.Pipes.PipeAccessRights]$rights, 'None', 'Anonymous', 'None')
+              $pipe.Connect(5000)
+              $ask = [Text.Encoding]::ASCII.GetBytes('{"cmd":"status"}' + "`n")
+              $pipe.Write($ask, 0, $ask.Length)
+              $result += [IO.StreamReader]::new($pipe).ReadLine()
+            } catch { $result += 'refused: ' + $_.Exception.InnerException.GetType().Name }
+          }
+          $result | Set-Content C:\Users\Public\answer.txt
+          '@ | Set-Content C:\Users\Public\ask.ps1
+          Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\Users\Public\ask.ps1' -Credential $login -WorkingDirectory C:\Users\Public -Wait
+          $answer = Get-Content C:\Users\Public\answer.txt
+          $answer
+          Check ($answer[0] -like '*"ok":true*') 'a normal user may ask the helper'
+          Check ($answer[1] -like 'refused: Unauthorized*') 'a normal user may not create a pipe instance'
           $window = Start-Process "$dir\chapar.exe" -PassThru
           Start-Sleep 8
           Check (-not $window.HasExited) 'the window stays open'

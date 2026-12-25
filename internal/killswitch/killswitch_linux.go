@@ -70,9 +70,9 @@ func (k *NFT) Disarm() error {
 // behind, still redirecting connections to a listener that no longer exists.
 const coreTable = "sing-box"
 
-// RemoveStaleCoreRules deletes the core's auto_redirect table. Call it only while no core runs; it
-// succeeds when the table does not exist. Another program using the same core on this machine would
-// conflict with our tunnel anyway.
+// RemoveStaleCoreRules deletes the core's auto_redirect table; it succeeds when the table does not exist. The
+// core gives the table a fixed name, so another program with the same core would have one of the same name:
+// call it only after a crash of ours.
 func (k *NFT) RemoveStaleCoreRules() error {
 	return k.run("add table inet "+coreTable+"\ndelete table inet "+coreTable+"\n", "-f", "-")
 }

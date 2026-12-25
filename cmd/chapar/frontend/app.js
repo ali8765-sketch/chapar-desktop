@@ -510,6 +510,11 @@
     renderAll();
     call('DeleteAccount').then(function (c) {
       settingsBusy = false;
+      if (c === 'not_deleted' || c === 'signed_out') {
+        errs.welcome = { code: 'not_deleted', fb: 'error_failed' };
+        afterSignedOut();
+        return;
+      }
       if (c) {
         errs.dialog = { code: c, fb: 'error_failed' };
         renderAll();
