@@ -77,27 +77,38 @@ jobs:
           Check ($path -eq "`"$dir\chapar-helper.exe`"") 'the service path is quoted'
           Check (-not (Test-Path C:\Users\Public\Chapar)) 'the setup ignores another folder'
           # A user without administrator rights may ask the helper, but not create an instance of its pipe.
-          $password = "Aa1!" + [guid]::NewGuid()
-          net user normaluser $password /add | Out-Null
-          $login = [pscredential]::new('normaluser', (ConvertTo-SecureString $password -AsPlainText -Force))
+          New-Item -ItemType Directory C:\probe | Out-Null
+          icacls C:\probe /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+          # 14 characters: for a longer password "net user" asks a question that nobody answers here.
+          $password = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          net user normaluser $password /add
+          Check ($LASTEXITCODE -eq 0) 'a normal user for the test'
+          $login = [pscredential]::new("$env:COMPUTERNAME\normaluser", (ConvertTo-SecureString $password -AsPlainText -Force))
           @'
           $result = @()
           foreach ($rights in 0x12019B, 0x12019F) {
             try {
-              $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'ChaparHelper', [IO.Pipes.PipeAccessRights]$rights, 'None', 'Anonymous', 'None')
+              $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'ChaparHelper', ([IO.Pipes.PipeAccessRights]$rights), ([IO.Pipes.PipeOptions]::None), ([Security.Principal.TokenImpersonationLevel]::Anonymous), ([IO.HandleInheritability]::None)
               $pipe.Connect(5000)
               $ask = [Text.Encoding]::ASCII.GetBytes('{"cmd":"status"}' + "`n")
               $pipe.Write($ask, 0, $ask.Length)
-              $result += [IO.StreamReader]::new($pipe).ReadLine()
-            } catch { $result += 'refused: ' + $_.Exception.InnerException.GetType().Name }
+              $result += (New-Object IO.StreamReader $pipe).ReadLine()
+            } catch { $result += 'refused: ' + $_.Exception.GetBaseException().GetType().Name + ' ' + $_.Exception.Message }
           }
-          $result | Set-Content C:\Users\Public\answer.txt
-          '@ | Set-Content C:\Users\Public\ask.ps1
-          Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\Users\Public\ask.ps1' -Credential $login -WorkingDirectory C:\Users\Public -Wait
-          $answer = Get-Content C:\Users\Public\answer.txt
-          $answer
+          $result | Set-Content C:\probe\answer.txt
+          whoami /groups /fo csv | Set-Content C:\probe\groups.txt
+          Set-Content C:\probe\done.txt done
+          '@ | Set-Content C:\probe\ask.ps1
+          Start-Process powershell.exe '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\probe\ask.ps1' -Credential $login -WorkingDirectory C:\probe -RedirectStandardError C:\probe\errors.txt
+          for ($i = 0; $i -lt 40 -and -not (Test-Path C:\probe\done.txt); $i++) { Start-Sleep 1 }
+          Get-ChildItem C:\probe | Select-Object Name, Length | Out-Host
+          foreach ($f in 'errors.txt', 'answer.txt') { if (Test-Path C:\probe\$f) { "-- $f"; Get-Content C:\probe\$f } }
+          Check (Test-Path C:\probe\done.txt) 'the normal user could run the test'
+          $groups = Get-Content C:\probe\groups.txt -Raw
+          Check ($groups -match 'S-1-5-4"' -and $groups -notmatch 'S-1-5-32-544"') 'logged on at the computer, not an administrator'
+          $answer = @(Get-Content C:\probe\answer.txt)
           Check ($answer[0] -like '*"ok":true*') 'a normal user may ask the helper'
-          Check ($answer[1] -like 'refused: Unauthorized*') 'a normal user may not create a pipe instance'
+          Check ($answer[1] -like 'refused: UnauthorizedAccessException*') 'a normal user may not create a pipe instance'
           $window = Start-Process "$dir\chapar.exe" -PassThru
           Start-Sleep 8
           Check (-not $window.HasExited) 'the window stays open'
