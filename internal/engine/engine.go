@@ -134,8 +134,12 @@ func ResolveIPv4(ctx context.Context, host string) (netip.Addr, error) {
 	var errs []error
 	for _, r := range []*net.Resolver{direct, net.DefaultResolver} {
 		addrs, err := r.LookupNetIP(ctx, "ip4", host)
-		if err == nil && len(addrs) > 0 {
-			ip := addrs[0].Unmap()
+		for _, addr := range addrs {
+			ip := addr.Unmap()
+			if !publicIPv4(ip) { // a login page of a Wi-Fi, or a false answer
+				err = fmt.Errorf("%v is not a public address", ip)
+				continue
+			}
 			lastMu.Lock()
 			lastIP[host] = ip
 			lastMu.Unlock()

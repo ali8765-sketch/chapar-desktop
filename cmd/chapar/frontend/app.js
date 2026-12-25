@@ -154,7 +154,7 @@
     if (phase === 'failed') txt = errMsg(mainErr);
     else if (phase === 'no_internet') { txt = t('no_internet_hint'); retry = true; }
     else if (phase === 'helper_missing') txt = t('helper_missing');
-    else if (phase === 'connected' || phase === 'checking') txt = mainErr ? errMsg(mainErr) : t('connected_note');
+    else if (phase === 'connected' || phase === 'checking') txt = mainErr ? errMsg(mainErr) : t(state.killSwitch ? 'connected_note' : 'not_protected');
     else txt = errMsg(mainErr);
     $('help-text').textContent = txt;
     $('help-text').hidden = !txt;
@@ -266,6 +266,7 @@
         return;
       }
       state.connected = true;
+      state.killSwitch = true; // the helper answers "connected" only with the block in place
       state.mode = m;
       runCheck();
     });

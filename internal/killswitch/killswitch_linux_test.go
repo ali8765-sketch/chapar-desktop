@@ -3,6 +3,7 @@
 package killswitch
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,5 +106,25 @@ func TestArmDisarmScripts(t *testing.T) {
 	}
 	if !k.Armed() {
 		t.Fatal("fake runner returns nil, so Armed must be true")
+	}
+}
+
+func TestArmedSaysYesWhenNftCannotTell(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"": true,
+		"nft list table: exit status 1: Error: No such file or directory\nlist table inet chapar_ks": false,
+		"nft list table: exit status 1: Operation not permitted (you must be root)":                  true,
+		"nft list table: signal: killed:":                    true,
+		"fork/exec /usr/sbin/nft: no such file or directory": true,
+	} {
+		k := &NFT{run: func(string, ...string) error {
+			if msg == "" {
+				return nil
+			}
+			return errors.New(msg)
+		}}
+		if got := k.Armed(); got != want {
+			t.Errorf("%q: %v, want %v", msg, got, want)
+		}
 	}
 }

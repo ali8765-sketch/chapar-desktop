@@ -18,6 +18,7 @@ window.TEXTS = {
   "hint_disconnect": "Click to disconnect",
   "hint_wait": "Please wait",
   "connected_note": "You can close this window. Chapar stays connected until you disconnect or restart the computer.",
+  "not_protected": "Chapar cannot block traffic outside the VPN right now. Disconnect, then connect again.",
   "helper_missing": "The part of Chapar that makes the connection is not running. Restart the computer. If that doesn't help, install Chapar again.",
   "blocked_text": "The connection stopped. Chapar is blocking the internet so your real address is not used.",
   "blocked_action": "Unblock",

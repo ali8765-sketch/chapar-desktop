@@ -8,9 +8,11 @@ A free VPN app for Iranians abroad: open Iranian websites that don't work from o
 - One phone and one computer can be connected at the same time with the same account. No data limit and no speed limit for now.
 - In Iran mode every site sees an Iranian address; sites blocked in Iran, such as YouTube, Instagram and Telegram, do not open there. Tor mode is slower and some sites block it.
 - All traffic goes through the tunnel. If the tunnel stops unexpectedly, the network stays blocked until you reconnect or click **Unblock**.
-- To find our server, the app asks public DNS servers (1.1.1.1, 8.8.8.8, 9.9.9.9) without encryption, so your network can see that you use Chapar. Everything after that goes through the tunnel.
+- To find our server, the app asks public DNS servers (1.1.1.1, 8.8.8.8, 9.9.9.9) without encryption, so your network can see that you use Chapar. While connected, everything goes through the tunnel, except the app's own encrypted calls to our server.
 - No ads and no trackers. The app keeps the sign-in token and the chosen mode on your computer. When it starts, it asks GitHub for the latest version number.
 - Closing the window does not disconnect.
+- Before you remove the app, sign out in Settings: the saved sign-in is in your own user folder, and removing the app does not delete it.
+- One VPN connection for the whole computer: everybody who is logged on at this computer can switch it on and off.
 - Settings → **Send a message** reaches us directly. Your nickname, the app version and your system go with it.
 
 **Rules:** do not use Chapar for hacking, attacks, spam or anything illegal. Accounts that break this rule are blocked permanently; the app asks you to agree before the first connection. See the [terms](https://chapar.deepimpact.tech/terms) and the [privacy policy](https://chapar.deepimpact.tech/privacy).

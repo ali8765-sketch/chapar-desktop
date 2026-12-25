@@ -31,7 +31,7 @@ type Engine interface {
 type KillSwitch interface {
 	Arm() error
 	Disarm() error
-	Armed() bool
+	Armed() bool // true also when the state cannot be read
 	// RemoveStaleCoreRules deletes routing rules a crashed core left behind; called only while no core runs.
 	RemoveStaleCoreRules() error
 }
@@ -55,6 +55,7 @@ type Server struct {
 	authorize func(net.Conn) error
 	mu        sync.Mutex // serializes commands
 	mode      string
+	leftovers bool // an earlier helper crashed, and what its core left behind is not removed yet
 	ln        net.Listener
 	wg        sync.WaitGroup
 }
@@ -87,7 +88,7 @@ const maxClients = 32
 // offline with no daemon. A crash never reaches this code, so the table stays and traffic stays blocked;
 // Restart=on-failure brings the helper back and "disconnect" clears it.
 func (s *Server) Serve(ctx context.Context) error {
-	if s.cfg.KillSwitch.Armed() {
+	if s.leftovers = s.cfg.KillSwitch.Armed(); s.leftovers {
 		s.cfg.Logger.Println("warning: kill switch was already armed at startup (previous crash?); disconnect clears it")
 	}
 	go func() {
@@ -124,13 +125,9 @@ func (s *Server) Serve(ctx context.Context) error {
 func (s *Server) shutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	crashed := s.afterCrash()
 	errStop := s.cfg.Engine.Stop()
+	errClean := s.removeLeftovers()
 	errDisarm := s.cfg.KillSwitch.Disarm()
-	var errClean error
-	if crashed {
-		errClean = s.cfg.KillSwitch.RemoveStaleCoreRules()
-	}
 	s.mode = ""
 	removeSocket(s.cfg.SocketPath)
 	s.cfg.Logger.Println("shutdown: tunnel stopped, kill switch removed")
@@ -193,15 +190,31 @@ func (s *Server) dispatch(req Request) Response {
 	case "disconnect":
 		return s.disconnect()
 	case "status":
+		// Something outside removed the block of a running connection, for example a reload of the firewall.
+		if s.cfg.Engine.Running() && !s.cfg.KillSwitch.Armed() {
+			if err := s.cfg.KillSwitch.Arm(); err != nil {
+				s.cfg.Logger.Println("the kill switch is gone and cannot be set again:", err)
+			}
+		}
 		return s.state(true, "")
 	}
 	return s.fail(errors.New("unknown command"))
 }
 
-// afterCrash reports whether an earlier helper died with the tunnel up: the kill switch is armed, but no core
-// runs. Only then can the core's routing rules be debris. In any other case a table of that name belongs to
-// another program that uses the same core, and stays untouched.
-func (s *Server) afterCrash() bool { return !s.cfg.Engine.Running() && s.cfg.KillSwitch.Armed() }
+// removeLeftovers deletes the routing rules of a crashed core, once, and tries again next time if that fails.
+// The core runs inside this process, so only an earlier helper can have crashed with it: its kill switch was
+// still armed when this one started. In any other case a table of that name belongs to another program that
+// uses the same core, and stays untouched.
+func (s *Server) removeLeftovers() error {
+	if !s.leftovers {
+		return nil
+	}
+	if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
+		return err
+	}
+	s.leftovers = false
+	return nil
+}
 
 func (s *Server) connect(req Request) Response {
 	var mode profile.Mode
@@ -224,10 +237,8 @@ func (s *Server) connect(req Request) Response {
 	}
 	// A crashed core's redirect rules would send the backend call to a dead listener (end-to-end test,
 	// 2026-12-24).
-	if s.afterCrash() {
-		if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
-			return s.fail(err)
-		}
+	if err := s.removeLeftovers(); err != nil {
+		return s.fail(err)
 	}
 	text := req.Profiles
 	if req.Token != "" {
@@ -262,16 +273,15 @@ func (s *Server) connect(req Request) Response {
 
 	// Armed before the tunnel starts, so nothing slips out while it comes up. If the start fails, the kill
 	// switch goes back to what it was: armed stays armed (blocked, not exposed), and a first Connect that did
-	// not work does not leave the computer offline.
+	// not work does not leave the computer offline. Never while a tunnel runs: that would open it.
+	if err := s.cfg.KillSwitch.Arm(); err != nil {
+		return s.fail(err) // nothing was changed: the block is set in one step or not at all
+	}
 	undo := func(err error) Response {
-		s.mode = ""
-		if !armedBefore {
+		if !armedBefore && !s.cfg.Engine.Running() {
 			err = errors.Join(err, s.cfg.KillSwitch.Disarm())
 		}
 		return s.fail(err)
-	}
-	if err := s.cfg.KillSwitch.Arm(); err != nil {
-		return undo(err)
 	}
 	if err := s.cfg.Engine.Stop(); err != nil {
 		return undo(err)
@@ -292,20 +302,17 @@ func (s *Server) connect(req Request) Response {
 }
 
 func (s *Server) disconnect() Response {
-	crashed := s.afterCrash()
 	if err := s.cfg.Engine.Stop(); err != nil {
 		// Stay blocked rather than exposed.
 		return s.fail(err)
 	}
 	s.mode = ""
-	if err := s.cfg.KillSwitch.Disarm(); err != nil {
+	// First what a crashed core left behind: it would break the network that Disarm opens again.
+	if err := s.removeLeftovers(); err != nil {
 		return s.fail(err)
 	}
-	// Also clears what a crashed core left behind, so "disconnect" always gives back a working network.
-	if crashed {
-		if err := s.cfg.KillSwitch.RemoveStaleCoreRules(); err != nil {
-			return s.fail(err)
-		}
+	if err := s.cfg.KillSwitch.Disarm(); err != nil {
+		return s.fail(err)
 	}
 	return s.state(true, "")
 }

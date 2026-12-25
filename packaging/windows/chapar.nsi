@@ -29,6 +29,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define MUI_FINISHPAGE_RUN_FUNCTION StartAsUser
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Chapar will be removed from this computer. To remove your saved sign-in as well, choose Cancel, sign out in Chapar (Settings), then remove it."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
@@ -109,9 +110,6 @@ Section "Uninstall"
   RMDir /REBOOTOK "$INSTDIR"
   Delete "$SMPROGRAMS\Chapar.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
-  ; The saved sign-in of the person who removes the app; other Windows accounts sign out in the app first.
-  SetShellVarContext current
-  Delete "$APPDATA\chapar\session.json"
-  Delete "$APPDATA\chapar\prefs.json"
-  RMDir "$APPDATA\chapar"
+  ; Files in user folders stay: this runs as an administrator, who can be another person than the user, and
+  ; must not delete in a folder that a user controls. The page before asks to sign out in the app first.
 SectionEnd

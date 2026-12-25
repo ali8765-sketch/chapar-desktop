@@ -119,7 +119,7 @@ jobs:
           $answer = @(Get-Content C:\probe\answer.txt)
           Check ($answer[0] -like '*"ok":true*') 'a normal user may ask the helper'
           $control.Dispose()
-          if ($answer[2] -ne 'created') { "::warning::the control pipe did not behave as expected: $($answer[2])" }
+          Check ($answer[2] -eq 'created') 'the control pipe with the old rights shows that this test can fail'
           Check ($answer[1] -like 'refused: UnauthorizedAccessException*') 'a normal user may not create a pipe instance'
           $mine = [IO.Pipes.NamedPipeClientStream]::new('.', 'ChaparHelper', 'InOut')
           $mine.Connect(5000)

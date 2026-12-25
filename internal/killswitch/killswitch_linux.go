@@ -77,9 +77,11 @@ func (k *NFT) RemoveStaleCoreRules() error {
 	return k.run("add table inet "+coreTable+"\ndelete table inet "+coreTable+"\n", "-f", "-")
 }
 
-// Armed reports whether the table currently exists.
+// Armed reports whether the table exists. If nft cannot say, the answer is yes, as on Windows: a wrong "no"
+// could end with an open connection. nft does not translate this message (checked with 1.0.2 and 1.1.6).
 func (k *NFT) Armed() bool {
-	return k.run("", "list", "table", "inet", Table) == nil
+	err := k.run("", "list", "table", "inet", Table)
+	return err == nil || !strings.Contains(err.Error(), "Error: No such file or directory")
 }
 
 // CgroupPath returns the cgroup v2 path of the current process without a leading slash.

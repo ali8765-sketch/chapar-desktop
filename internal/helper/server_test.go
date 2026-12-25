@@ -60,6 +60,8 @@ type fakeKS struct {
 	mu            sync.Mutex
 	armed         bool
 	armErr        error
+	cleanErr      error
+	blind         bool // the state cannot be read
 	arms, disarms int
 	cleans        int
 }
@@ -82,10 +84,13 @@ func (k *fakeKS) Disarm() error {
 	k.disarms++
 	return nil
 }
-func (k *fakeKS) Armed() bool { k.mu.Lock(); defer k.mu.Unlock(); return k.armed }
+func (k *fakeKS) Armed() bool { k.mu.Lock(); defer k.mu.Unlock(); return k.armed && !k.blind }
 func (k *fakeKS) RemoveStaleCoreRules() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.cleanErr != nil {
+		return k.cleanErr
+	}
 	k.cleans++
 	return nil
 }
@@ -417,5 +422,45 @@ func TestLeftoversOfACrashAreClearedBeforeTheBackendCall(t *testing.T) {
 	}
 	if arms.Load() != 1 || cleans.Load() != 1 {
 		t.Fatalf("before the backend call: arms=%d cleans=%d, want 1 and 1", arms.Load(), cleans.Load())
+	}
+}
+
+func (k *fakeKS) set(f func()) { k.mu.Lock(); defer k.mu.Unlock(); f() }
+
+// Second outside review, 2026-12-25: a failed switch must never open a protected connection.
+func TestAFailedSwitchNeverOpensARunningConnection(t *testing.T) {
+	e := newEnv(t)
+	if r := e.call(t, Request{Cmd: "connect", Mode: "iran", Profiles: goodProfiles}); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	e.ks.set(func() { e.ks.blind, e.ks.armErr = true, errors.New("nft failed") })
+	r := e.call(t, Request{Cmd: "connect", Mode: "tor", Profiles: goodProfiles})
+	e.ks.set(func() { e.ks.blind = false })
+	if r.OK || !e.eng.Running() || !e.ks.Armed() || e.ks.disarms != 0 {
+		t.Fatalf("running=%v armed=%v disarms=%d %+v", e.eng.Running(), e.ks.Armed(), e.ks.disarms, r)
+	}
+}
+
+func TestStatusSetsALostKillSwitchAgain(t *testing.T) {
+	e := newEnv(t)
+	e.call(t, Request{Cmd: "connect", Mode: "iran", Profiles: goodProfiles})
+	e.ks.set(func() { e.ks.armed = false }) // for example "nft flush ruleset"
+	if r := e.call(t, Request{Cmd: "status"}); !r.KillSwitch || !e.ks.Armed() {
+		t.Fatalf("%+v", r)
+	}
+	e.ks.set(func() { e.ks.armed, e.ks.armErr = false, errors.New("nft failed") })
+	if r := e.call(t, Request{Cmd: "status"}); !r.Connected || r.KillSwitch {
+		t.Fatalf("a missing block must be visible: %+v", r)
+	}
+}
+
+func TestCleaningUpAfterACrashIsRetried(t *testing.T) {
+	e := newEnv(t, func(e *env, _ *Config) { e.ks.armed, e.ks.cleanErr = true, errors.New("nft busy") })
+	if r := e.call(t, Request{Cmd: "disconnect"}); r.OK {
+		t.Fatalf("the leftovers are still there, but: %+v", r)
+	}
+	e.ks.set(func() { e.ks.cleanErr = nil })
+	if r := e.call(t, Request{Cmd: "disconnect"}); !r.OK || r.KillSwitch || e.ks.cleans != 1 {
+		t.Fatalf("cleans=%d %+v", e.ks.cleans, r)
 	}
 }
